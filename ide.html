@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>keepc Studio</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#111318;color:#e6edf3;font-family:system-ui,sans-serif;padding:12px}
+  header{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+  h1{font-size:16px;margin:0 auto 0 0;color:#7ee787}
+  button{background:#238636;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-weight:600;font-size:14px}
+  button.alt{background:#30363d}
+  .ed{position:relative;height:260px;background:#0d1117;border:1px solid #30363d;border-radius:10px;overflow:hidden}
+  .ed pre,.ed textarea{margin:0;padding:12px;position:absolute;inset:0;width:100%;height:100%;font:13px/1.45 ui-monospace,monospace;tab-size:4;white-space:pre;overflow:auto;border:0}
+  .ed pre{pointer-events:none;color:#e6edf3}
+  .ed textarea{background:transparent;color:transparent;caret-color:#fff;resize:none;outline:0}
+  .kw{color:#ff7b72;font-weight:600}
+  .fn{color:#d2a8ff}
+  .num{color:#79c0ff}
+  .cm{color:#8b949e}
+  .out{display:grid;grid-template-columns:1fr;gap:10px;margin-top:10px}
+  canvas{width:100%;max-width:384px;aspect-ratio:4/3;background:#000;border:1px solid #30363d;border-radius:10px;image-rendering:pixelated}
+  pre#log{margin:0;padding:10px;background:#0d1117;border:1px solid #30363d;border-radius:10px;min-height:90px;max-height:180px;overflow:auto;font:12px/1.4 ui-monospace,monospace;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<header>
+  <h1>keepc Studio</h1>
+  <button id="run">Run</button>
+  <button id="src" class="alt">.orig_src</button>
+</header>
+<div class="ed">
+  <pre id="hl"></pre>
+  <textarea id="code" spellcheck="false"># Regenboog-animatie in keepc (64x48, 24 frames)
+w = 64
+h = 48
+hdr = alloc(16)
+store8(hdr + 0, 80)
+store8(hdr + 1, 54)
+store8(hdr + 2, 10)
+store8(hdr + 3, 54)
+store8(hdr + 4, 52)
+store8(hdr + 5, 32)
+store8(hdr + 6, 52)
+store8(hdr + 7, 56)
+store8(hdr + 8, 10)
+store8(hdr + 9, 50)
+store8(hdr + 10, 53)
+store8(hdr + 11, 53)
+store8(hdr + 12, 10)
+fb = alloc(9216)
+t = 0
+while t < 24 {
+    y = 0
+    while y < h {
+        x = 0
+        while x < w {
+            i = (y * w + x) * 3
+            store8(fb + i, (x * 4 + t * 10) % 256)
+            store8(fb + i + 1, (y * 5) % 256)
+            store8(fb + i + 2, (t * 10) % 256)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    syscall(64, 1, hdr, 13)
+    syscall(64, 1, fb, 9216)
+    t = t + 1
+}
+</textarea>
+</div>
+<div class="out">
+  <canvas id="cv" width="64" height="48"></canvas>
+  <pre id="log">Klaar. Tik op Run om te compileren naar ARM64.</pre>
+</div>
+<script>
+const code = document.getElementById("code");
+const hl = document.getElementById("hl");
+const log = document.getElementById("log");
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+let anim = 0;
+
+function esc(s){return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}
+function paint(){
+  const re = /(#.*$)|\b(if|else|while|return)\b|\b(print|alloc|store8|load8|store64|load64|syscall)\b|\b(\d+)\b/gm;
+  hl.innerHTML = esc(code.value).replace(re, (m,cm,kw,fn,num) =>
+    cm ? `<span class="cm">${cm}</span>` :
+    kw ? `<span class="kw">${kw}</span>` :
+    fn ? `<span class="fn">${fn}</span>` :
+    `<span class="num">${num}</span>`
+  ) + "\n";
+  hl.scrollTop = code.scrollTop;
+  hl.scrollLeft = code.scrollLeft;
+}
+code.addEventListener("input", paint);
+code.addEventListener("scroll", () => { hl.scrollTop = code.scrollTop; hl.scrollLeft = code.scrollLeft; });
+paint();
+
+function showFrames(frames, w, h){
+  clearInterval(anim);
+  if (!frames.length) return;
+  cv.width = w; cv.height = h;
+  const img = ctx.createImageData(w, h);
+  let idx = 0;
+  const draw = () => {
+    const raw = atob(frames[idx]);
+    for (let p = 0, q = 0; p < raw.length; p += 3, q += 4) {
+      img.data[q] = raw.charCodeAt(p);
+      img.data[q + 1] = raw.charCodeAt(p + 1);
+      img.data[q + 2] = raw.charCodeAt(p + 2);
+      img.data[q + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    idx = (idx + 1) % frames.length;
+  };
+  draw();
+  if (frames.length > 1) anim = setInterval(draw, 33);
+}
+
+async function post(url){
+  log.textContent = "Bezig...";
+  const r = await Promise.resolve({json:()=>JSON.parse(KcBridge.run(code.value,url))});
+  const d = await r.json();
+  log.textContent = d.text || "(geen tekstuitvoer)";
+  if (d.frames) showFrames(d.frames, d.w, d.h);
+}
+document.getElementById("run").onclick = () => post("/run");
+document.getElementById("src").onclick = () => post("/src");
+</script>
+</body>
+</html>

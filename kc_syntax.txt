@@ -1,0 +1,58 @@
+================================================================
+kc (KeepC) - Syntaxreferentie (directe ARM64-machinecode)
+================================================================
+Driver / frontend: keepc.py (genereert rechtstreeks ARM64-
+machinecode zonder tussenstap via een Python-interpreter).
+
+1. TOKENS & COMMENTAAR
+----------------------------------------------------------------
+Token-types:
+  KW   Keyword of ingebouwde functie (intrinsic)
+  ID   Identifier (variabelenaam, 8-byte slot)
+  NUM  64-bits geheel getal (via imm64)
+  SYM  Symbool of operator
+
+Commentaar:
+  # ...    Regelcommentaar tot het einde van de regel
+
+Witruimte:
+  \r wordt automatisch overgeslagen.
+
+2. STATEMENTS
+----------------------------------------------------------------
+  ID ...                Variabele toewijzen (8-byte slot)
+  print ...             Waarde uitvoeren
+  return ...            Waarde teruggeven
+  if ... [else ...]     Voorwaardelijke tak
+  while ...             Herhaling zolang voorwaarde waar is
+  store8(...)           1 byte (8-bit) wegschrijven als statement
+  store64(...)          8 bytes (64-bit) wegschrijven als statement
+  syscall(...)          Directe ARM64 Linux/Android syscall
+
+3. INGEBOUWDE FUNCTIES / INTRINSICS (KW)
+----------------------------------------------------------------
+Bruikbaar als expressie (store8, store64 en syscall mogen ook
+los als statement staan):
+
+  alloc(...)            Geheugen reserveren
+  load8(...)            1 byte (8-bit) uit geheugen lezen
+  load64(...)           8 bytes (64-bit) uit geheugen lezen
+  store8(...)           1 byte (8-bit) naar geheugen schrijven
+  store64(...)          8 bytes (64-bit) naar geheugen schrijven
+  syscall(...)          Directe ARM64 syscall aanroepen
+
+4. EXPRESSIES & VOORRANG (van laag naar hoog)
+----------------------------------------------------------------
+  expr = ... ;                              # vergelijkingen
+  add  = mul ( ( "+" | "-" ) mul )* ;       # optellen, aftrekken
+  mul  = fac ( ( "*" | "/" | "%" ) fac )* ; # keer, delen, modulo
+  fac  = "-" fac                            # unair minteken
+       | NUM                                # 64-bit getal
+       | ID                                 # variabele lezen
+       | "(" expr ")"                       # groepering
+       | ( "alloc" | "load8" | "load64"
+         | "store8" | "store64" | "syscall" ) "(" args? ")" ;
+
+5. CLI-OPTIE (keepc.py)
+----------------------------------------------------------------
+  --src <pad>           Broncode via read_src naar stdout schrijven
